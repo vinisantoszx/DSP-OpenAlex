@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from app.database import get_client
+from app.routers import instituicoes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -76,3 +77,6 @@ def healthcheck():
     except PyMongoError:
         raise HTTPException(status_code=503, detail="MongoDB indisponível")
     return {"status": "ok", "mongodb": "conectado"}
+
+
+app.include_router(instituicoes.router)
