@@ -187,3 +187,49 @@ def obter_publicacoes_por_area(db: Database) -> list[dict]:
     return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
 
 
+def salvar_grafico_barras(
+    dados: list[dict],
+    titulo: str,
+    eixo_x: str,
+    eixo_y: str,
+    nome_arquivo: str,
+    horizontal: bool = True,
+) -> None:
+    PASTA_GRAFICOS.mkdir(parents=True, exist_ok=True)
+    figura, eixo = plt.subplots(figsize=(11, 6))
+
+    if not dados:
+        eixo.text(
+            0.5,
+            0.5,
+            "Nenhum dado disponÃ­vel",
+            ha="center",
+            va="center",
+            transform=eixo.transAxes,
+        )
+        eixo.set_axis_off()
+    else:
+        nomes = [str(item["nome"]) for item in dados]
+        valores = [int(item.get("total_publicacoes", 0)) for item in dados]
+
+        if horizontal:
+            eixo.barh(nomes[::-1], valores[::-1])
+            eixo.set_xlabel(eixo_x)
+            eixo.set_ylabel(eixo_y)
+        else:
+            eixo.bar(nomes, valores)
+            eixo.set_xlabel(eixo_y)
+            eixo.set_ylabel(eixo_x)
+            eixo.tick_params(axis="x", rotation=45)
+
+        eixo.set_title(titulo)
+        eixo.grid(axis="x" if horizontal else "y", alpha=0.3)
+        eixo.set_axisbelow(True)
+
+    figura.tight_layout()
+    caminho = PASTA_GRAFICOS / nome_arquivo
+    figura.savefig(caminho, dpi=150, bbox_inches="tight")
+    plt.close(figura)
+    print(f"GrÃ¡fico gerado: {caminho}")
+
+
