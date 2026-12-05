@@ -28,7 +28,7 @@ from app.database import criar_indices, get_db
 BASE_URL = "https://api.openalex.org"
 PASTA_DADOS = Path("dados")
 ARQUIVO_CACHE = PASTA_DADOS / "openalex_cache.json"
-VERSAO_CACHE = 1
+VERSAO_CACHE = 2
 ITENS_POR_PAGINA = 100
 TAMANHO_LOTE_IDS = 100
 TAMANHO_LOTE_MONGO = 500
@@ -37,8 +37,8 @@ ANO_INICIAL = 2015
 ANO_FINAL = 2026
 
 INSTITUICOES_FIXAS = {
-    "I243754102",  # Universidade Federal do Ceará (UFC)
-    "I3018325552",  # Instituto Federal do Ceará (IFCE)
+    "I243754102",
+    "I3018325552",
 }
 
 TERMOS_INSTITUICOES = [
@@ -52,11 +52,6 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("importar_openalex")
-
-
-# ============================================================
-# FUNÇÕES AUXILIARES
-# ============================================================
 
 
 def normalizar_openalex_id(valor: Any) -> str | None:
@@ -189,11 +184,6 @@ def deduplicar_registros(registros: list[dict[str, Any]]) -> list[dict[str, Any]
     return list(unicos.values())
 
 
-# ============================================================
-# COMUNICAÇÃO COM A API OPENALEX
-# ============================================================
-
-
 def consultar_api(
     cliente: httpx.Client,
     endpoint: str,
@@ -237,7 +227,6 @@ def consultar_api(
                     f"Resposta inesperada da API OpenAlex no endpoint /{endpoint}."
                 )
 
-            # A chave de API não é gravada no cache.
             respostas.append(
                 {
                     "endpoint": endpoint.lstrip("/"),
@@ -324,6 +313,7 @@ def buscar_trabalhos(
 
     for ano in anos:
         limite_ano = limites_por_ano[ano]
+        por_pagina = min(ITENS_POR_PAGINA, limite_ano)
 
         if limite_ano == 0:
             continue
@@ -332,9 +322,6 @@ def buscar_trabalhos(
             pagina = 1
 
             while len(trabalhos_por_ano[ano]) < limite_ano:
-                restante = limite_ano - len(trabalhos_por_ano[ano])
-                por_pagina = min(ITENS_POR_PAGINA, restante)
-
                 filtro = (
                     f"authorships.institutions.id:{'|'.join(grupo)},"
                     f"primary_topic.field.id:{CAMPO_CIENCIA_COMPUTACAO},"
@@ -357,13 +344,11 @@ def buscar_trabalhos(
                 )
 
                 resultados = dados.get("results", [])
-
                 if not resultados:
                     break
 
                 for trabalho in resultados:
                     identificador = obter_id(trabalho)
-
                     if identificador:
                         trabalhos_por_ano[ano][identificador] = trabalho
 
@@ -394,6 +379,8 @@ def buscar_trabalhos(
     )
 
     return trabalhos[:limite]
+
+
 
 
 
@@ -512,8 +499,6 @@ def coletar_dados_api(
             limite,
         )
 
-        # A API limita a 100 autorias nas listagens. Busca o objeto individual
-        # quando o próprio registro informa que a lista de autores foi truncada.
         for indice, trabalho in enumerate(trabalhos):
             if trabalho.get("is_authors_truncated"):
                 identificador = obter_id(trabalho)
@@ -560,8 +545,6 @@ def coletar_dados_api(
                 if area_id:
                     areas_ids.add(area_id)
 
-        # Os autores são consultados antes da gravação para resolver também
-        # suas instituições mais recentes e manter as referências válidas.
         autores = buscar_entidades_por_ids(
             cliente,
             chave,
@@ -616,19 +599,12 @@ def coletar_dados_api(
     return dados, respostas
 
 
-# ============================================================
-# TRANSFORMAÇÃO DOS DADOS OPENALEX
-# ============================================================
-
-
 def transformar_instituicao(registro: dict[str, Any]) -> dict[str, Any] | None:
     identificador = obter_id(registro)
     geo = registro.get("geo") or {}
     pais_codigo = geo.get("country_code") or registro.get("country_code")
     nome = registro.get("display_name")
 
-    # O contrato exige pais_codigo com duas letras. Registros sem país não
-    # são inseridos para não gravar um valor inventado.
     if not identificador or not nome or not isinstance(pais_codigo, str) or len(pais_codigo) != 2:
         return None
 
@@ -702,7 +678,6 @@ def obter_instituicao_autor(autor: dict[str, Any]) -> str | None:
     if not afiliacoes:
         return None
 
-    # Quando não há last_known_institutions, escolhe a afiliação com ano mais recente.
     afiliacoes_ordenadas = sorted(
         afiliacoes,
         key=lambda item: max(item.get("years") or [0]),
@@ -867,11 +842,6 @@ def transformar_artigo(
     }
 
 
-# ============================================================
-# PERSISTÊNCIA NO MONGODB
-# ============================================================
-
-
 def buscar_mapa_ids(
     db: Database,
     nome_colecao: str,
@@ -944,7 +914,6 @@ def sincronizar_colecao(
             if outros_erros:
                 raise
 
-            # Com ordered=False, os demais documentos do lote são inseridos.
             inseridos += detalhes.get("nInserted", 0)
             logger.warning(
                 "%s: %d duplicidade(s) detectada(s) durante a inserção concorrente.",
@@ -957,7 +926,6 @@ def sincronizar_colecao(
                 nome_colecao,
             )
 
-    # Consulta novamente os IDs para incluir os recém-inseridos no mapa.
     mapa_final = {}
     for grupo in dividir_lista(identificadores, tamanho_lote):
         cursor = colecao.find(
@@ -1028,13 +996,11 @@ def importar_dados(
 ) -> None:
     trabalhos = dados["artigos"][:limite]
 
-    # Prepara as instituições, incluindo as afiliadas mais recentes dos autores.
     instituicoes_brutas = deduplicar_registros(dados["instituicoes"])
     autores_brutos = deduplicar_registros(dados["autores"])
     periodicos_brutos = deduplicar_registros(dados["periodicos"])
     areas_brutas = deduplicar_registros(dados["areas_pesquisa"])
 
-    # A ordem de gravação respeita as dependências entre as coleções.
     documentos_instituicoes = [
         documento
         for registro in instituicoes_brutas
@@ -1124,10 +1090,35 @@ def importar_dados(
             )
         ) is not None
     ]
+
+    if not documentos_artigos:
+        raise ValueError(
+            "Nenhum artigo válido foi preparado. A limpeza não será executada."
+        )
+
     sincronizar_colecao(
         db,
         "artigos",
         documentos_artigos,
+    )
+
+    ids_artigos_importados = [
+        documento["openalex_id"]
+        for documento in documentos_artigos
+    ]
+
+    resultado_limpeza = db.artigos.delete_many(
+        {
+            "$and": [
+                {"openalex_id": {"$regex": r"^W[0-9]+$"}},
+                {"openalex_id": {"$nin": ids_artigos_importados}},
+            ]
+        }
+    )
+
+    logger.info(
+        "%d artigo(s) antigo(s) removido(s) da amostra.",
+        resultado_limpeza.deleted_count,
     )
 
     mapas_referencias = {
@@ -1143,11 +1134,6 @@ def importar_dados(
         len(trabalhos),
         len(documentos_artigos),
     )
-
-
-# ============================================================
-# EXECUÇÃO
-# ============================================================
 
 
 def main() -> None:
