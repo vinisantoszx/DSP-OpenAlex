@@ -33,3 +33,54 @@ def obter_publicacoes_por_ano(db: Database) -> list[dict]:
         },
     ]
     return list(db.artigos.aggregate(pipeline))
+def obter_producao_por_instituicao(db: Database) -> list[dict]:
+    pipeline = [
+        {"$match": {"ativo": True}},
+        {"$unwind": "$autor_ids"},
+        {
+            "$lookup": {
+                "from": "autores",
+                "localField": "autor_ids",
+                "foreignField": "_id",
+                "as": "autor",
+            }
+        },
+        {"$unwind": "$autor"},
+        {"$match": {"autor.ativo": True, "autor.instituicao_id": {"$ne": None}}},
+        {
+            "$group": {
+                "_id": {
+                    "artigo": "$_id",
+                    "instituicao": "$autor.instituicao_id",
+                },
+                "citacoes": {"$first": "$citacoes"},
+            }
+        },
+        {
+            "$group": {
+                "_id": "$_id.instituicao",
+                "total_publicacoes": {"$sum": 1},
+                "total_citacoes": {"$sum": "$citacoes"},
+            }
+        },
+        {
+            "$lookup": {
+                "from": "instituicoes",
+                "localField": "_id",
+                "foreignField": "_id",
+                "as": "instituicao",
+            }
+        },
+        {"$unwind": "$instituicao"},
+        {
+            "$project": {
+                "_id": 0,
+                "nome": "$instituicao.nome",
+                "total_publicacoes": 1,
+                "total_citacoes": 1,
+            }
+        },
+        {"$sort": {"total_publicacoes": -1, "total_citacoes": -1}},
+        {"$limit": LIMITE_GRAFICOS},
+    ]
+    return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
