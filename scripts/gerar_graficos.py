@@ -153,3 +153,37 @@ def obter_publicacoes_por_periodico(db: Database) -> list[dict]:
     return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
 
 
+def obter_publicacoes_por_area(db: Database) -> list[dict]:
+    pipeline = [
+        {"$match": {"ativo": True}},
+        {"$unwind": "$area_ids"},
+        {
+            "$group": {
+                "_id": "$area_ids",
+                "total_publicacoes": {"$sum": 1},
+                "total_citacoes": {"$sum": "$citacoes"},
+            }
+        },
+        {
+            "$lookup": {
+                "from": "areas_pesquisa",
+                "localField": "_id",
+                "foreignField": "_id",
+                "as": "area",
+            }
+        },
+        {"$unwind": "$area"},
+        {
+            "$project": {
+                "_id": 0,
+                "nome": "$area.nome",
+                "total_publicacoes": 1,
+                "total_citacoes": 1,
+            }
+        },
+        {"$sort": {"total_publicacoes": -1, "total_citacoes": -1}},
+        {"$limit": LIMITE_GRAFICOS},
+    ]
+    return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
+
+
