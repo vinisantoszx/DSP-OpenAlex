@@ -120,3 +120,36 @@ def obter_autores_mais_produtivos(db: Database) -> list[dict]:
     return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
 
 
+def obter_publicacoes_por_periodico(db: Database) -> list[dict]:
+    pipeline = [
+        {"$match": {"ativo": True, "periodico_id": {"$ne": None}}},
+        {
+            "$group": {
+                "_id": "$periodico_id",
+                "total_publicacoes": {"$sum": 1},
+                "total_citacoes": {"$sum": "$citacoes"},
+            }
+        },
+        {
+            "$lookup": {
+                "from": "periodicos",
+                "localField": "_id",
+                "foreignField": "_id",
+                "as": "periodico",
+            }
+        },
+        {"$unwind": "$periodico"},
+        {
+            "$project": {
+                "_id": 0,
+                "nome": "$periodico.nome",
+                "total_publicacoes": 1,
+                "total_citacoes": 1,
+            }
+        },
+        {"$sort": {"total_publicacoes": -1, "total_citacoes": -1}},
+        {"$limit": LIMITE_GRAFICOS},
+    ]
+    return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
+
+
