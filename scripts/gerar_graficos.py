@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -33,6 +33,8 @@ def obter_publicacoes_por_ano(db: Database) -> list[dict]:
         },
     ]
     return list(db.artigos.aggregate(pipeline))
+
+
 def obter_producao_por_instituicao(db: Database) -> list[dict]:
     pipeline = [
     {"$match": {"ativo": True}},
@@ -46,7 +48,12 @@ def obter_producao_por_instituicao(db: Database) -> list[dict]:
         }
     },
     {"$unwind": "$autor"},
-    {"$match": {"autor.ativo": True, "autor.instituicao_id": {"$ne": None}}},
+    {
+        "$match": {
+            "autor.ativo": True,
+            "autor.instituicao_id": {"$ne": None},
+        }
+    },
     {
         "$group": {
             "_id": {
@@ -85,6 +92,8 @@ def obter_producao_por_instituicao(db: Database) -> list[dict]:
     {"$limit": LIMITE_GRAFICOS},
 ]
     return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
+
+
 def obter_autores_mais_produtivos(db: Database) -> list[dict]:
     pipeline = [
         {"$match": {"ativo": True}},
@@ -202,7 +211,7 @@ def salvar_grafico_barras(
         eixo.text(
             0.5,
             0.5,
-            "Nenhum dado disponÃ­vel",
+            "Nenhum dado disponível",
             ha="center",
             va="center",
             transform=eixo.transAxes,
@@ -230,45 +239,58 @@ def salvar_grafico_barras(
     caminho = PASTA_GRAFICOS / nome_arquivo
     figura.savefig(caminho, dpi=150, bbox_inches="tight")
     plt.close(figura)
-    print(f"GrÃ¡fico gerado: {caminho}")
+    print(f"Gráfico gerado: {caminho}")
 
 
 def gerar_graficos(db: Database) -> None:
     salvar_grafico_barras(
         obter_publicacoes_por_ano(db),
-        "PublicaÃ§Ãµes por ano",
-        "Quantidade de publicaÃ§Ãµes",
-        "Ano de publicaÃ§Ã£o",
+        "Distribuição da amostra de artigos por ano",
+        "Quantidade de artigos",
+        "Ano de publicação",
         "publicacoes_por_ano.png",
         horizontal=False,
     )
     salvar_grafico_barras(
         obter_producao_por_instituicao(db),
-        "InstituiÃ§Ãµes com maior produÃ§Ã£o cientÃ­fica",
-        "Quantidade de publicaÃ§Ãµes",
-        "InstituiÃ§Ã£o",
+        "Instituições com maior produção científica",
+        "Quantidade de publicações",
+        "Instituição",
         "producao_por_instituicao.png",
     )
     salvar_grafico_barras(
         obter_autores_mais_produtivos(db),
         "Autores mais produtivos",
-        "Quantidade de publicaÃ§Ãµes",
+        "Quantidade de publicações",
         "Autor",
         "autores_mais_produtivos.png",
     )
     salvar_grafico_barras(
         obter_publicacoes_por_periodico(db),
-        "PeriÃ³dicos com mais publicaÃ§Ãµes",
-        "Quantidade de publicaÃ§Ãµes",
-        "PeriÃ³dico",
+        "Periódicos com mais publicações",
+        "Quantidade de publicações",
+        "Periódico",
         "publicacoes_por_periodico.png",
     )
     salvar_grafico_barras(
         obter_publicacoes_por_area(db),
-        "Ãreas de pesquisa com mais publicaÃ§Ãµes",
-        "Quantidade de publicaÃ§Ãµes",
-        "Ãrea de pesquisa",
+        "Áreas de pesquisa com mais publicações",
+        "Quantidade de publicações",
+        "Área de pesquisa",
         "publicacoes_por_area.png",
     )
 
 
+def main() -> None:
+    try:
+        db = get_db()
+        db.command("ping")
+        print("MongoDB conectado.")
+        gerar_graficos(db)
+        print("Geração dos gráficos finalizada.")
+    except PyMongoError as erro:
+        raise SystemExit(f"Não foi possível gerar os gráficos: {erro}") from erro
+
+
+if __name__ == "__main__":
+    main()
