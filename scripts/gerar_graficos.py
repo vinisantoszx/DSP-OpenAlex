@@ -85,3 +85,38 @@ def obter_producao_por_instituicao(db: Database) -> list[dict]:
     {"$limit": LIMITE_GRAFICOS},
 ]
     return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
+def obter_autores_mais_produtivos(db: Database) -> list[dict]:
+    pipeline = [
+        {"$match": {"ativo": True}},
+        {"$unwind": "$autor_ids"},
+        {
+            "$group": {
+                "_id": "$autor_ids",
+                "total_publicacoes": {"$sum": 1},
+                "total_citacoes": {"$sum": "$citacoes"},
+            }
+        },
+        {
+            "$lookup": {
+                "from": "autores",
+                "localField": "_id",
+                "foreignField": "_id",
+                "as": "autor",
+            }
+        },
+        {"$unwind": "$autor"},
+        {"$match": {"autor.ativo": True}},
+        {
+            "$project": {
+                "_id": 0,
+                "nome": "$autor.nome",
+                "total_publicacoes": 1,
+                "total_citacoes": 1,
+            }
+        },
+        {"$sort": {"total_publicacoes": -1, "total_citacoes": -1}},
+        {"$limit": LIMITE_GRAFICOS},
+    ]
+    return list(db.artigos.aggregate(pipeline, allowDiskUse=True))
+
+
