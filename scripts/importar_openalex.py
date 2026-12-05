@@ -310,58 +310,84 @@ def buscar_trabalhos(
     instituicao_ids: list[str],
     limite: int,
 ) -> list[dict[str, Any]]:
-    """Busca os trabalhos por grupos de até 100 instituições e limita o total."""
-    trabalhos_por_id = {}
+    """Busca trabalhos distribuindo a quantidade entre os anos do período."""
     grupos = list(dividir_lista(instituicao_ids, TAMANHO_LOTE_IDS))
+    anos = list(range(ANO_FINAL, ANO_INICIAL - 1, -1))
 
-    for numero_grupo, grupo in enumerate(grupos, start=1):
-        filtro = (
-            f"authorships.institutions.id:{'|'.join(grupo)},"
-            f"primary_topic.field.id:{CAMPO_CIENCIA_COMPUTACAO},"
-            f"publication_year:{ANO_INICIAL}-{ANO_FINAL}"
-        )
+    quantidade_base, resto = divmod(limite, len(anos))
+    limites_por_ano = {
+        ano: quantidade_base + (1 if indice < resto else 0)
+        for indice, ano in enumerate(anos)
+    }
 
-        pagina = 1
-        encontrados_grupo = 0
+    trabalhos_por_ano = {ano: {} for ano in anos}
 
-        while encontrados_grupo < limite:
-            parametros = {
-                "filter": filtro,
-                "per_page": ITENS_POR_PAGINA,
-                "page": pagina,
-                "sort": "publication_date:desc",
-            }
-            dados = consultar_api(
-                cliente,
-                "works",
-                parametros,
-                chave,
-                respostas,
-            )
+    for ano in anos:
+        limite_ano = limites_por_ano[ano]
 
-            resultados = dados.get("results", [])
-            if not resultados:
+        if limite_ano == 0:
+            continue
+
+        for grupo in grupos:
+            pagina = 1
+
+            while len(trabalhos_por_ano[ano]) < limite_ano:
+                restante = limite_ano - len(trabalhos_por_ano[ano])
+                por_pagina = min(ITENS_POR_PAGINA, restante)
+
+                filtro = (
+                    f"authorships.institutions.id:{'|'.join(grupo)},"
+                    f"primary_topic.field.id:{CAMPO_CIENCIA_COMPUTACAO},"
+                    f"publication_year:{ano}"
+                )
+
+                parametros = {
+                    "filter": filtro,
+                    "per_page": por_pagina,
+                    "page": pagina,
+                    "sort": "publication_date:desc",
+                }
+
+                dados = consultar_api(
+                    cliente,
+                    "works",
+                    parametros,
+                    chave,
+                    respostas,
+                )
+
+                resultados = dados.get("results", [])
+
+                if not resultados:
+                    break
+
+                for trabalho in resultados:
+                    identificador = obter_id(trabalho)
+
+                    if identificador:
+                        trabalhos_por_ano[ano][identificador] = trabalho
+
+                if len(resultados) < por_pagina:
+                    break
+
+                pagina += 1
+
+            if len(trabalhos_por_ano[ano]) >= limite_ano:
                 break
-
-            for trabalho in resultados:
-                identificador = obter_id(trabalho)
-                if identificador:
-                    trabalhos_por_id[identificador] = trabalho
-
-            encontrados_grupo += len(resultados)
-            if len(resultados) < ITENS_POR_PAGINA:
-                break
-
-            pagina += 1
 
         logger.info(
-            "Grupo %d/%d de instituições: %d trabalho(s) consultado(s).",
-            numero_grupo,
-            len(grupos),
-            encontrados_grupo,
+            "Ano %d: %d de %d trabalho(s) selecionado(s).",
+            ano,
+            len(trabalhos_por_ano[ano]),
+            limite_ano,
         )
 
-    trabalhos = list(trabalhos_por_id.values())
+    trabalhos = [
+        trabalho
+        for ano in anos
+        for trabalho in trabalhos_por_ano[ano].values()
+    ]
+
     trabalhos.sort(
         key=lambda item: item.get("publication_date") or "0000-00-00",
         reverse=True,
