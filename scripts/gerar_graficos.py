@@ -233,3 +233,42 @@ def salvar_grafico_barras(
     print(f"GrÃ¡fico gerado: {caminho}")
 
 
+def gerar_graficos(db: Database) -> None:
+    salvar_grafico_barras(
+        obter_publicacoes_por_ano(db),
+        "PublicaÃ§Ãµes por ano",
+        "Quantidade de publicaÃ§Ãµes",
+        "Ano de publicaÃ§Ã£o",
+        "publicacoes_por_ano.png",
+        horizontal=False,
+    )
+    salvar_grafico_barras(
+        obter_producao_por_instituicao(db),
+        "InstituiÃ§Ãµes com maior produÃ§Ã£o cientÃ­fica",
+        "Quantidade de publicaÃ§Ãµes",
+        "InstituiÃ§Ã£o",
+        "producao_por_instituicao.png",
+    )
+    salvar_grafico_barras(
+        obter_autores_mais_produtivos(db),
+        "Autores mais produtivos",
+        "Quantidade de publicaÃ§Ãµes",
+        "Autor",
+        "autores_mais_produtivos.png",
+    )
+    salvar_grafico_barras(
+        obter_publicacoes_por_periodico(db),
+        "PeriÃ³dicos com mais publicaÃ§Ãµes",
+        "Quantidade de publicaÃ§Ãµes",
+        "PeriÃ³dico",
+        "publicacoes_por_periodico.png",
+    )
+    salvar_grafico_barras(
+        obter_publicacoes_por_area(db),
+        "Ãreas de pesquisa com mais publicaÃ§Ãµes",
+        "Quantidade de publicaÃ§Ãµes",
+        "Ãrea de pesquisa",
+        "publicacoes_por_area.png",
+    )
+
+
