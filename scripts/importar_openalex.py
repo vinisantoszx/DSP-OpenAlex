@@ -103,6 +103,7 @@ def lista_de_textos(valores: Any) -> list[str]:
     return list(dict.fromkeys(resultado))
 
 
+
 def salvar_cache(
     respostas: list[dict[str, Any]],
     arquivo: Path,
@@ -121,7 +122,12 @@ def salvar_cache(
     }
 
     with arquivo.open("w", encoding="utf-8") as file:
-        json.dump(cache, file, ensure_ascii=False, indent=2)
+        json.dump(
+            cache,
+            file,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
 
     logger.info("Cache salvo em %s", arquivo)
 
