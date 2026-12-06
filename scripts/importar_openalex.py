@@ -768,11 +768,13 @@ def obter_id_periodico(trabalho: dict[str, Any]) -> str | None:
     return obter_id(fonte)
 
 
+
 def transformar_artigo(
     trabalho: dict[str, Any],
     mapa_periodicos: dict[str, ObjectId],
     mapa_autores: dict[str, ObjectId],
     mapa_areas: dict[str, ObjectId],
+    mapa_instituicoes: dict[str, ObjectId],
 ) -> dict[str, Any] | None:
     identificador = obter_id(trabalho)
     titulo = trabalho.get("title")
@@ -798,17 +800,27 @@ def transformar_artigo(
 
     url_acesso = acesso.get("oa_url")
     if not url_acesso:
-        url_acesso = melhor_localizacao.get("landing_page_url") or melhor_localizacao.get("pdf_url")
+        url_acesso = (
+            melhor_localizacao.get("landing_page_url")
+            or melhor_localizacao.get("pdf_url")
+        )
 
     autores_resolvidos = [
         mapa_autores[autor_id]
         for autor_id in obter_ids_autores(trabalho)
         if autor_id in mapa_autores
     ]
+
     areas_resolvidas = [
         mapa_areas[area_id]
         for area_id in obter_ids_areas(trabalho)
         if area_id in mapa_areas
+    ]
+
+    instituicoes_resolvidas = [
+        mapa_instituicoes[instituicao_id]
+        for instituicao_id in obter_ids_instituicoes(trabalho)
+        if instituicao_id in mapa_instituicoes
     ]
 
     palavras_chave = lista_de_textos(trabalho.get("keywords"))
@@ -828,6 +840,7 @@ def transformar_artigo(
         "periodico_id": mapa_periodicos.get(periodo_id),
         "autor_ids": autores_resolvidos,
         "area_ids": areas_resolvidas,
+        "instituicao_ids": instituicoes_resolvidas,
         "acesso_aberto": {
             "is_oa": bool(acesso.get("is_oa", False)),
             "status_oa": acesso.get("oa_status") or "closed",
@@ -840,6 +853,7 @@ def transformar_artigo(
         "palavras_chave": palavras_chave,
         "ativo": not bool(trabalho.get("is_retracted", False)),
     }
+
 
 
 def buscar_mapa_ids(
@@ -1079,17 +1093,18 @@ def importar_dados(
     )
 
     documentos_artigos = [
-        documento
-        for trabalho in trabalhos
-        if (
-            documento := transformar_artigo(
-                trabalho,
-                mapa_periodicos,
-                mapa_autores,
-                mapa_areas,
-            )
-        ) is not None
-    ]
+    documento
+    for trabalho in trabalhos
+    if (
+        documento := transformar_artigo(
+            trabalho,
+            mapa_periodicos,
+            mapa_autores,
+            mapa_areas,
+            mapa_instituicoes,
+        )
+    ) is not None
+]
 
     if not documentos_artigos:
         raise ValueError(

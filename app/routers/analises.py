@@ -150,62 +150,49 @@ def analisar_producao_por_instituicao(
 ):
     filtro = montar_filtro_artigos(ano_inicio, ano_fim)
 
+
     pipeline = [
-    {"$match": filtro},
-    {"$unwind": "$autor_ids"},
-    {
-        "$lookup": {
-            "from": "autores",
-            "localField": "autor_ids",
-            "foreignField": "_id",
-            "as": "autor",
-        }
-    },
-    {"$unwind": "$autor"},
-    {
-        "$match": {
-            "autor.ativo": True,
-            "autor.instituicao_id": {"$ne": None},
-        }
-    },
-    {
-        "$group": {
-            "_id": {
-                "artigo_id": "$_id",
-                "instituicao_id": "$autor.instituicao_id",
-            },
-            "citacoes": {"$first": "$citacoes"},
-        }
-    },
-    {
-        "$group": {
-            "_id": "$_id.instituicao_id",
-            "total_publicacoes": {"$sum": 1},
-            "total_citacoes": {"$sum": "$citacoes"},
-        }
-    },
-    {
-        "$lookup": {
-            "from": "instituicoes",
-            "localField": "_id",
-            "foreignField": "_id",
-            "as": "instituicao",
-        }
-    },
-    {"$unwind": "$instituicao"},
-    {"$match": {"instituicao.estado_regiao": "Ceará"}},
-    {
-        "$project": {
-            "_id": 0,
-            "instituicao_id": "$instituicao._id",
-            "instituicao": "$instituicao.nome",
-            "cidade": "$instituicao.cidade",
-            "estado_regiao": "$instituicao.estado_regiao",
-            "total_publicacoes": 1,
-            "total_citacoes": 1,
-        }
-    },
-]
+        {"$match": filtro},
+        {"$unwind": "$instituicao_ids"},
+        {
+            "$group": {
+                "_id": {
+                    "artigo_id": "$_id",
+                    "instituicao_id": "$instituicao_ids",
+                },
+                "citacoes": {"$first": "$citacoes"},
+            }
+        },
+        {
+            "$group": {
+                "_id": "$_id.instituicao_id",
+                "total_publicacoes": {"$sum": 1},
+                "total_citacoes": {"$sum": "$citacoes"},
+            }
+        },
+        {
+            "$lookup": {
+                "from": "instituicoes",
+                "localField": "_id",
+                "foreignField": "_id",
+                "as": "instituicao",
+            }
+        },
+        {"$unwind": "$instituicao"},
+        {"$match": {"instituicao.estado_regiao": "Ceará"}},
+        {
+            "$project": {
+                "_id": 0,
+                "instituicao_id": "$instituicao._id",
+                "instituicao": "$instituicao.nome",
+                "cidade": "$instituicao.cidade",
+                "estado_regiao": "$instituicao.estado_regiao",
+                "total_publicacoes": 1,
+                "total_citacoes": 1,
+            }
+        },
+    ]
+
 
     return executar_analise(
         db,
