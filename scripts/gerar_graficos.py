@@ -252,13 +252,15 @@ def gerar_graficos(db: Database) -> None:
         "Autor",
         "autores_mais_produtivos.png",
     )
+
     salvar_grafico_barras(
         obter_publicacoes_por_periodico(db),
-        "Periódicos com mais publicações",
+        "Fontes de publicação com mais artigos",
         "Quantidade de publicações",
-        "Periódico",
+        "Fonte de publicação",
         "publicacoes_por_periodico.png",
     )
+
     salvar_grafico_barras(
         obter_publicacoes_por_area(db),
         "Áreas de pesquisa com mais publicações",
