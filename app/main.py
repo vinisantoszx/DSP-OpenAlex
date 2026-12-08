@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from app.database import get_client
-from app.routers import analises, instituicoes
+from app.routers import analises, artigos, instituicoes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -80,4 +80,5 @@ def healthcheck():
 
 
 app.include_router(instituicoes.router)
+app.include_router(artigos.router)
 app.include_router(analises.router)
