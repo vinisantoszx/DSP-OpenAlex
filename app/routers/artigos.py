@@ -1,15 +1,20 @@
 from datetime import date, datetime
+from typing import Any, Literal
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from app.database import get_db
-from app.schemas.artigo import ArtigoCriacao, ArtigoLeitura
+from app.schemas.artigo import ArtigoCriacao, ArtigoLeitura, PaginaArtigos
 from app.utils import (
+    filtro_regex,
     gerar_openalex_id_manual,
+    montar_filtro_data,
     object_id,
+    paginar_resultado,
     serializar_documento,
 )
 
@@ -76,3 +81,109 @@ def criar_artigo(dados: ArtigoCriacao, db: Database = Depends(get_db)):
 
     documento["_id"] = resultado.inserted_id
     return serializar_documento(documento)
+
+
+@router.get("", response_model=PaginaArtigos)
+def listar_artigos(
+    pagina: int = Query(default=1, ge=1),
+    limite: int = Query(default=10, ge=1, le=100),
+    busca: str | None = Query(default=None),
+    titulo: str | None = Query(default=None),
+    ano_publicacao: int | None = Query(default=None, ge=1900, le=2100),
+    data_inicio: date | None = Query(default=None),
+    data_fim: date | None = Query(default=None),
+    citacoes_maior_que: int | None = Query(default=None, ge=0),
+    citacoes_menor_que: int | None = Query(default=None, ge=1),
+    tipos: list[str] | None = Query(default=None),
+    tipo_diferente: str | None = Query(default=None),
+    periodico_id: str | None = Query(default=None),
+    autor_ids: list[str] | None = Query(default=None),
+    area_ids: list[str] | None = Query(default=None),
+    palavras_chave: list[str] | None = Query(default=None),
+    is_oa: bool | None = Query(default=None),
+    status_oa: str | None = Query(default=None),
+    idioma: str | None = Query(default=None),
+    ativo: bool | None = Query(default=None),
+    ordenar_por: Literal["data_publicacao", "citacoes", "titulo", "ano_publicacao"] = Query(
+        default="data_publicacao"
+    ),
+    ordem: Literal["asc", "desc"] = Query(default="desc"),
+    db: Database = Depends(get_db),
+):
+    condicoes: list[dict[str, Any]] = []
+
+    if busca:
+        regex_busca = filtro_regex(busca)
+        condicoes.append({"$or": [{"titulo": regex_busca}, {"palavras_chave": regex_busca}]})
+
+    if titulo:
+        condicoes.append({"titulo": filtro_regex(titulo)})
+
+    if ano_publicacao is not None:
+        condicoes.append({"ano_publicacao": ano_publicacao})
+
+    if data_inicio is not None or data_fim is not None:
+        filtro_data = montar_filtro_data(data_inicio, data_fim)
+        if filtro_data:
+            condicoes.append({"data_publicacao": filtro_data})
+
+    filtro_citacoes: dict[str, int] = {}
+    if citacoes_maior_que is not None:
+        filtro_citacoes["$gt"] = citacoes_maior_que
+    if citacoes_menor_que is not None:
+        filtro_citacoes["$lt"] = citacoes_menor_que
+    if filtro_citacoes:
+        condicoes.append({"citacoes": filtro_citacoes})
+
+    filtro_tipo: dict[str, Any] = {}
+    if tipos:
+        lista_tipos = [item.strip() for item in tipos if item.strip()]
+        if lista_tipos:
+            filtro_tipo["$in"] = lista_tipos
+    if tipo_diferente:
+        filtro_tipo["$ne"] = tipo_diferente.strip()
+    if filtro_tipo:
+        condicoes.append({"tipo": filtro_tipo})
+
+    if periodico_id:
+        condicoes.append({"periodico_id": object_id(periodico_id)})
+
+    if autor_ids:
+        oids_autores = [object_id(aid) for aid in autor_ids]
+        condicoes.append({"autor_ids": {"$in": oids_autores}})
+
+    if area_ids:
+        oids_areas = [object_id(aid) for aid in area_ids]
+        condicoes.append({"area_ids": {"$in": oids_areas}})
+
+    if palavras_chave:
+        tags = [tag.strip() for tag in palavras_chave if tag.strip()]
+        if tags:
+            condicoes.append({"palavras_chave": {"$in": tags}})
+
+    if is_oa is not None:
+        condicoes.append({"acesso_aberto.is_oa": is_oa})
+
+    if status_oa:
+        condicoes.append({"acesso_aberto.status_oa": filtro_regex(status_oa, exato=True)})
+
+    if idioma:
+        condicoes.append({"idioma": filtro_regex(idioma, exato=True)})
+
+    if ativo is not None:
+        condicoes.append({"ativo": ativo})
+
+    filtros: dict[str, Any] = {"$and": condicoes} if condicoes else {}
+
+    total = db.artigos.count_documents(filtros)
+    direcao = ASCENDING if ordem == "asc" else DESCENDING
+    pular = (pagina - 1) * limite
+
+    cursor = (
+        db.artigos.find(filtros)
+        .sort([(ordenar_por, direcao), ("_id", ASCENDING)])
+        .skip(pular)
+        .limit(limite)
+    )
+    itens = [serializar_documento(doc) for doc in cursor]
+    return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=itens)
