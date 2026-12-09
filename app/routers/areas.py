@@ -10,6 +10,7 @@ from app.schemas.area import AreaPesquisaCriacao, AreaPesquisaLeitura, PaginaAre
 from app.utils import (
     filtro_regex,
     gerar_openalex_id_manual,
+    object_id,
     paginar_resultado,
     serializar_documento,
 )
@@ -107,3 +108,38 @@ def listar_areas_pesquisa(
     )
     itens = [serializar_documento(doc) for doc in cursor]
     return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=itens)
+
+
+@router.get("/{area_id}", response_model=AreaPesquisaLeitura)
+def buscar_area_pesquisa(area_id: str, db: Database = Depends(get_db)):
+    oid = object_id(area_id)
+    doc = db.areas_pesquisa.find_one({"_id": oid})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Área de pesquisa não encontrada.")
+    return serializar_documento(doc)
+
+
+@router.get("/{area_id}/artigos")
+def listar_artigos_da_area(
+    area_id: str,
+    pagina: int = Query(default=1, ge=1),
+    limite: int = Query(default=10, ge=1, le=100),
+    db: Database = Depends(get_db),
+):
+    oid = object_id(area_id)
+    area = db.areas_pesquisa.find_one({"_id": oid}, {"_id": 1})
+    if area is None:
+        raise HTTPException(status_code=404, detail="Área de pesquisa não encontrada.")
+
+    filtro_artigos = {"area_ids": oid}
+    total = db.artigos.count_documents(filtro_artigos)
+    pular = (pagina - 1) * limite
+
+    cursor = (
+        db.artigos.find(filtro_artigos)
+        .sort([("data_publicacao", DESCENDING), ("citacoes", DESCENDING), ("_id", ASCENDING)])
+        .skip(pular)
+        .limit(limite)
+    )
+    artigos = [serializar_documento(doc) for doc in cursor]
+    return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=artigos)
