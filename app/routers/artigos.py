@@ -8,7 +8,12 @@ from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from app.database import get_db
-from app.schemas.artigo import ArtigoCriacao, ArtigoLeitura, PaginaArtigos
+from app.schemas.artigo import (
+    ArtigoAtualizacao,
+    ArtigoCriacao,
+    ArtigoLeitura,
+    PaginaArtigos,
+)
 from app.utils import (
     filtro_regex,
     gerar_openalex_id_manual,
@@ -245,3 +250,62 @@ def buscar_artigo(artigo_id: str, db: Database = Depends(get_db)):
     if doc is None:
         raise HTTPException(status_code=404, detail="Artigo não encontrado.")
     return serializar_documento(doc)
+
+
+@router.patch("/{artigo_id}", response_model=ArtigoLeitura)
+def atualizar_artigo(
+    artigo_id: str,
+    dados: ArtigoAtualizacao,
+    db: Database = Depends(get_db),
+):
+    oid = object_id(artigo_id)
+    alteracoes = dados.model_dump(exclude_unset=True)
+
+    if "acesso_aberto" in alteracoes:
+        subdoc = alteracoes.pop("acesso_aberto")
+        for subchave, subvalor in subdoc.items():
+            alteracoes[f"acesso_aberto.{subchave}"] = subvalor
+
+    if not alteracoes:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe pelo menos um campo para atualizar.",
+        )
+
+    artigo_atual = db.artigos.find_one({"_id": oid})
+    if artigo_atual is None:
+        raise HTTPException(status_code=404, detail="Artigo não encontrado.")
+
+    ano_final = alteracoes.get("ano_publicacao", artigo_atual["ano_publicacao"])
+    if "data_publicacao" in alteracoes:
+        nova_data = _converter_data_para_datetime(alteracoes["data_publicacao"])
+        if nova_data.year != ano_final:
+            raise HTTPException(
+                status_code=422,
+                detail="O ano de 'data_publicacao' deve corresponder a 'ano_publicacao'.",
+            )
+        alteracoes["data_publicacao"] = nova_data
+    elif "ano_publicacao" in alteracoes:
+        data_existente = artigo_atual["data_publicacao"]
+        if isinstance(data_existente, datetime) and data_existente.year != ano_final:
+            raise HTTPException(
+                status_code=422,
+                detail="O campo 'ano_publicacao' deve corresponder ao ano de 'data_publicacao'.",
+            )
+
+    if "periodico_id" in alteracoes:
+        alteracoes["periodico_id"] = _validar_periodico(db, alteracoes["periodico_id"])
+
+    if "autor_ids" in alteracoes:
+        alteracoes["autor_ids"] = _validar_lista_referencias(
+            db, "autores", alteracoes["autor_ids"], "autor_ids"
+        )
+
+    if "area_ids" in alteracoes:
+        alteracoes["area_ids"] = _validar_lista_referencias(
+            db, "areas_pesquisa", alteracoes["area_ids"], "area_ids"
+        )
+
+    db.artigos.update_one({"_id": oid}, {"$set": alteracoes})
+    atualizado = db.artigos.find_one({"_id": oid})
+    return serializar_documento(atualizado)
