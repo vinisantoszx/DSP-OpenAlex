@@ -1,12 +1,17 @@
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from app.database import get_db
-from app.schemas.periodico import PaginaPeriodicos, PeriodicoCriacao, PeriodicoLeitura
+from app.schemas.periodico import (
+    PaginaPeriodicos,
+    PeriodicoAtualizacao,
+    PeriodicoCriacao,
+    PeriodicoLeitura,
+)
 from app.utils import (
     filtro_regex,
     gerar_openalex_id_manual,
@@ -149,3 +154,47 @@ def listar_artigos_do_periodico(
     )
     artigos = [serializar_documento(doc) for doc in cursor]
     return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=artigos)
+
+
+@router.patch("/{periodico_id}", response_model=PeriodicoLeitura)
+def atualizar_periodico(
+    periodico_id: str,
+    dados: PeriodicoAtualizacao,
+    db: Database = Depends(get_db),
+):
+    oid = object_id(periodico_id)
+    alteracoes = dados.model_dump(exclude_unset=True)
+
+    if not alteracoes:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe pelo menos um campo para atualizar.",
+        )
+
+    resultado = db.periodicos.update_one({"_id": oid}, {"$set": alteracoes})
+    if resultado.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Periódico não encontrado.")
+
+    atualizado = db.periodicos.find_one({"_id": oid})
+    return serializar_documento(atualizado)
+
+
+@router.delete("/{periodico_id}", status_code=204)
+def deletar_periodico(periodico_id: str, db: Database = Depends(get_db)):
+    oid = object_id(periodico_id)
+    periodico = db.periodicos.find_one({"_id": oid}, {"_id": 1})
+    if periodico is None:
+        raise HTTPException(status_code=404, detail="Periódico não encontrado.")
+
+    dependentes = db.artigos.count_documents({"periodico_id": oid, "ativo": True})
+    if dependentes > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Não é possível excluir o periódico pois existem {dependentes} "
+                "artigo(s) ativo(s) vinculado(s) a ele."
+            ),
+        )
+
+    db.periodicos.delete_one({"_id": oid})
+    return Response(status_code=204)
