@@ -58,6 +58,20 @@ def _validar_lista_referencias(
     return oids_unicos
 
 
+def _extrair_detalhes_plano(plano: dict[str, Any]) -> tuple[str, str | None]:
+    atual = plano
+    while isinstance(atual, dict):
+        if "indexName" in atual:
+            return atual.get("stage", "IXSCAN"), atual.get("indexName")
+        if "inputStage" in atual:
+            atual = atual["inputStage"]
+        elif "inputStages" in atual and atual["inputStages"]:
+            atual = atual["inputStages"][0]
+        else:
+            return atual.get("stage", "DESCONHECIDO"), None
+    return "DESCONHECIDO", None
+
+
 @router.post("", response_model=ArtigoLeitura, status_code=201)
 def criar_artigo(dados: ArtigoCriacao, db: Database = Depends(get_db)):
     periodico_oid = _validar_periodico(db, dados.periodico_id)
@@ -187,3 +201,47 @@ def listar_artigos(
     )
     itens = [serializar_documento(doc) for doc in cursor]
     return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=itens)
+
+
+@router.get("/desempenho/explain")
+def analisar_plano_execucao_artigos(
+    data_inicio: date = Query(default=date(2015, 1, 1)),
+    data_fim: date | None = Query(default=None),
+    min_citacoes: int = Query(default=0, ge=0),
+    limite: int = Query(default=10, ge=1, le=100),
+    db: Database = Depends(get_db),
+):
+    filtro_data = montar_filtro_data(data_inicio, data_fim) or {}
+    filtro: dict[str, Any] = {
+        "data_publicacao": filtro_data,
+        "citacoes": {"$gte": min_citacoes},
+    }
+
+    explicacao = (
+        db.artigos.find(filtro)
+        .sort([("data_publicacao", DESCENDING), ("citacoes", DESCENDING)])
+        .limit(limite)
+        .explain()
+    )
+
+    plano_vencedor = explicacao.get("queryPlanner", {}).get("winningPlan", {})
+    estatisticas = explicacao.get("executionStats", {})
+    estagio, indice_usado = _extrair_detalhes_plano(plano_vencedor)
+
+    return {
+        "estagio_execucao": estagio,
+        "indice_utilizado": indice_usado,
+        "documentos_retornados": estatisticas.get("nReturned"),
+        "chaves_indice_examinadas": estatisticas.get("totalKeysExamined"),
+        "documentos_examinados": estatisticas.get("totalDocsExamined"),
+        "tempo_execucao_ms": estatisticas.get("executionTimeMillis"),
+    }
+
+
+@router.get("/{artigo_id}", response_model=ArtigoLeitura)
+def buscar_artigo(artigo_id: str, db: Database = Depends(get_db)):
+    oid = object_id(artigo_id)
+    doc = db.artigos.find_one({"_id": oid})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Artigo não encontrado.")
+    return serializar_documento(doc)
