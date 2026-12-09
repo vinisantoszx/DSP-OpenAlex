@@ -19,10 +19,10 @@ router = APIRouter(
     tags=["Análises"],
 )
 
-
-# ============================================================
-# FUNÇÕES AUXILIARES
-# ============================================================
+FILTRO_INSTITUICAO_CEARA: dict[str, Any] = {
+    "instituicao.pais_codigo": "BR",
+    "instituicao.estado_regiao": {"$regex": "^cear[aá]$", "$options": "i"},
+}
 
 
 def montar_filtro_artigos(
@@ -83,11 +83,6 @@ def executar_analise(
     )
 
 
-# ============================================================
-# PUBLICAÇÕES POR ANO
-# ============================================================
-
-
 @router.get(
     "/publicacoes-por-ano",
     response_model=PaginaPublicacoesPorAno,
@@ -132,11 +127,6 @@ def analisar_publicacoes_por_ano(
     )
 
 
-# ============================================================
-# PUBLICAÇÕES POR INSTITUIÇÃO
-# ============================================================
-
-
 @router.get(
     "/producao-por-instituicao",
     response_model=PaginaInstituicoesAnalise,
@@ -150,15 +140,24 @@ def analisar_producao_por_instituicao(
 ):
     filtro = montar_filtro_artigos(ano_inicio, ano_fim)
 
-
     pipeline = [
         {"$match": filtro},
-        {"$unwind": "$instituicao_ids"},
+        {"$unwind": "$autor_ids"},
+        {
+            "$lookup": {
+                "from": "autores",
+                "localField": "autor_ids",
+                "foreignField": "_id",
+                "as": "autor",
+            }
+        },
+        {"$unwind": "$autor"},
+        {"$match": {"autor.instituicao_id": {"$ne": None}}},
         {
             "$group": {
                 "_id": {
                     "artigo_id": "$_id",
-                    "instituicao_id": "$instituicao_ids",
+                    "instituicao_id": "$autor.instituicao_id",
                 },
                 "citacoes": {"$first": "$citacoes"},
             }
@@ -179,7 +178,7 @@ def analisar_producao_por_instituicao(
             }
         },
         {"$unwind": "$instituicao"},
-        {"$match": {"instituicao.estado_regiao": "Ceará"}},
+        {"$match": FILTRO_INSTITUICAO_CEARA},
         {
             "$project": {
                 "_id": 0,
@@ -193,7 +192,6 @@ def analisar_producao_por_instituicao(
         },
     ]
 
-
     return executar_analise(
         db,
         "artigos",
@@ -206,11 +204,6 @@ def analisar_producao_por_instituicao(
         pagina,
         limite,
     )
-
-
-# ============================================================
-# AUTORES MAIS PRODUTIVOS
-# ============================================================
 
 
 @router.get(
@@ -253,19 +246,15 @@ def analisar_autores(
                 "as": "instituicao",
             }
         },
-        {
-            "$unwind": {
-                "path": "$instituicao",
-                "preserveNullAndEmptyArrays": True,
-            }
-        },
+        {"$unwind": "$instituicao"},
+        {"$match": FILTRO_INSTITUICAO_CEARA},
         {
             "$project": {
                 "_id": 0,
                 "autor_id": "$autor._id",
                 "autor": "$autor.nome",
                 "orcid": "$autor.orcid",
-                "instituicao": {"$ifNull": ["$instituicao.nome", None]},
+                "instituicao": "$instituicao.nome",
                 "indice_h": "$autor.metricas_impacto.indice_h",
                 "total_publicacoes": 1,
                 "soma_citacoes_artigos": 1,
@@ -285,11 +274,6 @@ def analisar_autores(
         pagina,
         limite,
     )
-
-
-# ============================================================
-# PUBLICAÇÕES POR PERIÓDICO
-# ============================================================
 
 
 @router.get(
@@ -350,11 +334,6 @@ def analisar_periodicos(
         pagina,
         limite,
     )
-
-
-# ============================================================
-# PUBLICAÇÕES POR ÁREA DE PESQUISA
-# ============================================================
 
 
 @router.get(
