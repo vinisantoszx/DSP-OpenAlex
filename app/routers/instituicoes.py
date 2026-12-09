@@ -148,13 +148,13 @@ def deletar_instituicao(instituicao_id: str, db: Database = Depends(get_db)):
     if instituicao is None:
         raise HTTPException(status_code=404, detail="Instituição não encontrada.")
 
-    dependentes = db.autores.count_documents({"instituicao_id": oid, "ativo": True})
+    dependentes = db.autores.count_documents({"instituicao_id": oid})
     if dependentes > 0:
         raise HTTPException(
             status_code=409,
             detail=(
                 f"Não é possível excluir a instituição pois existem {dependentes} "
-                "autor(es) ativo(s) vinculado(s) a ela."
+                "autor(es) vinculado(s) a ela."
             ),
         )
 
