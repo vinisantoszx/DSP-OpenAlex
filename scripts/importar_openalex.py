@@ -51,6 +51,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("importar_openalex")
 
 
@@ -101,7 +102,6 @@ def lista_de_textos(valores: Any) -> list[str]:
                 resultado.append(texto.strip())
 
     return list(dict.fromkeys(resultado))
-
 
 
 def salvar_cache(
@@ -248,12 +248,12 @@ def consultar_api(
             raise RuntimeError(
                 f"OpenAlex retornou HTTP {status} no endpoint /{endpoint}. "
                 "Confira a chave da API e os parâmetros da consulta."
-            ) from erro
+            ) from None
         except httpx.RequestError as erro:
             if tentativa == 3:
                 raise RuntimeError(
-                    f"Não foi possível acessar o OpenAlex: {erro}"
-                ) from erro
+                    f"Não foi possível acessar o OpenAlex ({type(erro).__name__})."
+                ) from None
             time.sleep(2 ** tentativa)
 
     raise RuntimeError(f"Falha ao consultar o endpoint /{endpoint}.")
@@ -387,9 +387,6 @@ def buscar_trabalhos(
     return trabalhos[:limite]
 
 
-
-
-
 def consultar_trabalho_completo(
     cliente: httpx.Client,
     identificador: str,
@@ -435,12 +432,12 @@ def consultar_trabalho_completo(
         except httpx.HTTPStatusError as erro:
             raise RuntimeError(
                 f"OpenAlex retornou HTTP {erro.response.status_code} em /{endpoint}."
-            ) from erro
+            ) from None
         except httpx.RequestError as erro:
             if tentativa == 3:
                 raise RuntimeError(
-                    f"Não foi possível consultar o trabalho {identificador}: {erro}"
-                ) from erro
+                    f"Não foi possível consultar o trabalho {identificador} ({type(erro).__name__})."
+                ) from None
             time.sleep(2 ** tentativa)
 
     raise RuntimeError(f"Falha ao consultar /{endpoint}.")
@@ -614,6 +611,9 @@ def transformar_instituicao(registro: dict[str, Any]) -> dict[str, Any] | None:
     if not identificador or not nome or not isinstance(pais_codigo, str) or len(pais_codigo) != 2:
         return None
 
+    status = registro.get("status")
+    ativa = True if status is None else str(status).lower() == "active"
+
     return {
         "openalex_id": identificador,
         "nome": nome,
@@ -625,7 +625,7 @@ def transformar_instituicao(registro: dict[str, Any]) -> dict[str, Any] | None:
         "site_oficial": registro.get("homepage_url"),
         "total_publicacoes": converter_inteiro(registro.get("works_count")),
         "total_citacoes": converter_inteiro(registro.get("cited_by_count")),
-        "ativa": registro.get("status") == "active",
+        "ativa": ativa,
     }
 
 
@@ -658,7 +658,13 @@ def transformar_area(registro: dict[str, Any]) -> dict[str, Any] | None:
     campo = registro.get("field") or {}
     subcampo = registro.get("subfield") or {}
 
-    if not identificador or not nome or not dominio.get("display_name") or not campo.get("display_name") or not subcampo.get("display_name"):
+    if (
+        not identificador
+        or not nome
+        or not dominio.get("display_name")
+        or not campo.get("display_name")
+        or not subcampo.get("display_name")
+    ):
         return None
 
     return {
@@ -774,13 +780,11 @@ def obter_id_periodico(trabalho: dict[str, Any]) -> str | None:
     return obter_id(fonte)
 
 
-
 def transformar_artigo(
     trabalho: dict[str, Any],
     mapa_periodicos: dict[str, ObjectId],
     mapa_autores: dict[str, ObjectId],
     mapa_areas: dict[str, ObjectId],
-    mapa_instituicoes: dict[str, ObjectId],
 ) -> dict[str, Any] | None:
     identificador = obter_id(trabalho)
     titulo = trabalho.get("title")
@@ -823,12 +827,6 @@ def transformar_artigo(
         if area_id in mapa_areas
     ]
 
-    instituicoes_resolvidas = [
-        mapa_instituicoes[instituicao_id]
-        for instituicao_id in obter_ids_instituicoes(trabalho)
-        if instituicao_id in mapa_instituicoes
-    ]
-
     palavras_chave = lista_de_textos(trabalho.get("keywords"))
 
     return {
@@ -846,7 +844,6 @@ def transformar_artigo(
         "periodico_id": mapa_periodicos.get(periodo_id),
         "autor_ids": autores_resolvidos,
         "area_ids": areas_resolvidas,
-        "instituicao_ids": instituicoes_resolvidas,
         "acesso_aberto": {
             "is_oa": bool(acesso.get("is_oa", False)),
             "status_oa": acesso.get("oa_status") or "closed",
@@ -859,7 +856,6 @@ def transformar_artigo(
         "palavras_chave": palavras_chave,
         "ativo": not bool(trabalho.get("is_retracted", False)),
     }
-
 
 
 def buscar_mapa_ids(
@@ -1099,18 +1095,18 @@ def importar_dados(
     )
 
     documentos_artigos = [
-    documento
-    for trabalho in trabalhos
-    if (
-        documento := transformar_artigo(
-            trabalho,
-            mapa_periodicos,
-            mapa_autores,
-            mapa_areas,
-            mapa_instituicoes,
+        documento
+        for trabalho in trabalhos
+        if (
+            documento := transformar_artigo(
+                trabalho,
+                mapa_periodicos,
+                mapa_autores,
+                mapa_areas,
+            )
         )
-    ) is not None
-]
+        is not None
+    ]
 
     if not documentos_artigos:
         raise ValueError(
@@ -1121,6 +1117,11 @@ def importar_dados(
         db,
         "artigos",
         documentos_artigos,
+    )
+
+    db.artigos.update_many(
+        {"instituicao_ids": {"$exists": True}},
+        {"$unset": {"instituicao_ids": ""}},
     )
 
     ids_artigos_importados = [
