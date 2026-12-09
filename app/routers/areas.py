@@ -1,12 +1,17 @@
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from app.database import get_db
-from app.schemas.area import AreaPesquisaCriacao, AreaPesquisaLeitura, PaginaAreasPesquisa
+from app.schemas.area import (
+    AreaPesquisaAtualizacao,
+    AreaPesquisaCriacao,
+    AreaPesquisaLeitura,
+    PaginaAreasPesquisa,
+)
 from app.utils import (
     filtro_regex,
     gerar_openalex_id_manual,
@@ -143,3 +148,47 @@ def listar_artigos_da_area(
     )
     artigos = [serializar_documento(doc) for doc in cursor]
     return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=artigos)
+
+
+@router.patch("/{area_id}", response_model=AreaPesquisaLeitura)
+def atualizar_area_pesquisa(
+    area_id: str,
+    dados: AreaPesquisaAtualizacao,
+    db: Database = Depends(get_db),
+):
+    oid = object_id(area_id)
+    alteracoes = dados.model_dump(exclude_unset=True)
+
+    if not alteracoes:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe pelo menos um campo para atualizar.",
+        )
+
+    resultado = db.areas_pesquisa.update_one({"_id": oid}, {"$set": alteracoes})
+    if resultado.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Área de pesquisa não encontrada.")
+
+    atualizado = db.areas_pesquisa.find_one({"_id": oid})
+    return serializar_documento(atualizado)
+
+
+@router.delete("/{area_id}", status_code=204)
+def deletar_area_pesquisa(area_id: str, db: Database = Depends(get_db)):
+    oid = object_id(area_id)
+    area = db.areas_pesquisa.find_one({"_id": oid}, {"_id": 1})
+    if area is None:
+        raise HTTPException(status_code=404, detail="Área de pesquisa não encontrada.")
+
+    dependentes = db.artigos.count_documents({"area_ids": oid, "ativo": True})
+    if dependentes > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Não é possível excluir a área de pesquisa pois existem {dependentes} "
+                "artigo(s) ativo(s) vinculado(s) a ela."
+            ),
+        )
+
+    db.areas_pesquisa.delete_one({"_id": oid})
+    return Response(status_code=204)
