@@ -1,7 +1,7 @@
 from typing import Any, Literal
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
@@ -194,3 +194,24 @@ def atualizar_autor(
     db.autores.update_one({"_id": oid}, {"$set": alteracoes})
     atualizado = db.autores.find_one({"_id": oid})
     return serializar_documento(atualizado)
+
+
+@router.delete("/{autor_id}", status_code=204)
+def deletar_autor(autor_id: str, db: Database = Depends(get_db)):
+    oid = object_id(autor_id)
+    autor = db.autores.find_one({"_id": oid}, {"_id": 1})
+    if autor is None:
+        raise HTTPException(status_code=404, detail="Autor não encontrado.")
+
+    dependentes = db.artigos.count_documents({"autor_ids": oid, "ativo": True})
+    if dependentes > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Não é possível excluir o autor pois existem {dependentes} "
+                "artigo(s) ativo(s) vinculado(s) a ele."
+            ),
+        )
+
+    db.autores.delete_one({"_id": oid})
+    return Response(status_code=204)
