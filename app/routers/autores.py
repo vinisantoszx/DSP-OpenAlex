@@ -7,7 +7,7 @@ from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from app.database import get_db
-from app.schemas.autor import AutorCriacao, AutorLeitura, PaginaAutores
+from app.schemas.autor import AutorAtualizacao, AutorCriacao, AutorLeitura, PaginaAutores
 from app.utils import (
     filtro_regex,
     gerar_openalex_id_manual,
@@ -160,3 +160,37 @@ def listar_artigos_do_autor(
     )
     artigos = [serializar_documento(doc) for doc in cursor]
     return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=artigos)
+
+
+@router.patch("/{autor_id}", response_model=AutorLeitura)
+def atualizar_autor(
+    autor_id: str,
+    dados: AutorAtualizacao,
+    db: Database = Depends(get_db),
+):
+    oid = object_id(autor_id)
+    alteracoes = dados.model_dump(exclude_unset=True)
+
+    if not alteracoes:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe pelo menos um campo para atualizar.",
+        )
+
+    if db.autores.find_one({"_id": oid}, {"_id": 1}) is None:
+        raise HTTPException(status_code=404, detail="Autor não encontrado.")
+
+    if "instituicao_id" in alteracoes and alteracoes["instituicao_id"] is not None:
+        alteracoes["instituicao_id"] = _validar_instituicao_existente(
+            db,
+            alteracoes["instituicao_id"],
+        )
+
+    metricas = alteracoes.pop("metricas_impacto", None)
+    if metricas is not None:
+        for campo, valor in metricas.items():
+            alteracoes[f"metricas_impacto.{campo}"] = valor
+
+    db.autores.update_one({"_id": oid}, {"$set": alteracoes})
+    atualizado = db.autores.find_one({"_id": oid})
+    return serializar_documento(atualizado)
