@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
@@ -309,3 +309,12 @@ def atualizar_artigo(
     db.artigos.update_one({"_id": oid}, {"$set": alteracoes})
     atualizado = db.artigos.find_one({"_id": oid})
     return serializar_documento(atualizado)
+
+
+@router.delete("/{artigo_id}", status_code=204)
+def deletar_artigo(artigo_id: str, db: Database = Depends(get_db)):
+    oid = object_id(artigo_id)
+    resultado = db.artigos.delete_one({"_id": oid})
+    if resultado.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Artigo não encontrado.")
+    return Response(status_code=204)
