@@ -12,7 +12,9 @@ from app.schemas.artigo import (
     ArtigoAtualizacao,
     ArtigoCriacao,
     ArtigoLeitura,
+    AtualizacaoLoteArtigos,
     PaginaArtigos,
+    ResultadoLoteArtigos,
 )
 from app.utils import (
     filtro_regex,
@@ -241,6 +243,62 @@ def analisar_plano_execucao_artigos(
         "documentos_examinados": estatisticas.get("totalDocsExamined"),
         "tempo_execucao_ms": estatisticas.get("executionTimeMillis"),
     }
+
+
+@router.patch("/lote", response_model=ResultadoLoteArtigos)
+def atualizar_artigos_em_lote(
+    dados: AtualizacaoLoteArtigos,
+    db: Database = Depends(get_db),
+):
+    filtro: dict[str, Any] = {}
+    if dados.ano_publicacao is not None:
+        filtro["ano_publicacao"] = dados.ano_publicacao
+    if dados.tipo is not None:
+        filtro["tipo"] = filtro_regex(dados.tipo, exato=True)
+    if dados.is_oa is not None:
+        filtro["acesso_aberto.is_oa"] = dados.is_oa
+    if dados.ativo_filtro is not None:
+        filtro["ativo"] = dados.ativo_filtro
+
+    operacoes: dict[str, Any] = {}
+    if dados.novo_ativo is not None:
+        operacoes["$set"] = {"ativo": dados.novo_ativo}
+    if dados.nova_palavra_chave is not None:
+        operacoes["$addToSet"] = {"palavras_chave": dados.nova_palavra_chave}
+
+    resultado = db.artigos.update_many(filtro, operacoes)
+    return {
+        "documentos_encontrados": resultado.matched_count,
+        "documentos_modificados": resultado.modified_count,
+    }
+
+
+@router.delete("/lote")
+def deletar_artigos_em_lote(
+    ano_publicacao: int | None = Query(default=None, ge=1900, le=2100),
+    tipo: str | None = Query(default=None),
+    is_oa: bool | None = Query(default=None),
+    ativo: bool | None = Query(default=None),
+    db: Database = Depends(get_db),
+):
+    filtro: dict[str, Any] = {}
+    if ano_publicacao is not None:
+        filtro["ano_publicacao"] = ano_publicacao
+    if tipo is not None:
+        filtro["tipo"] = filtro_regex(tipo, exato=True)
+    if is_oa is not None:
+        filtro["acesso_aberto.is_oa"] = is_oa
+    if ativo is not None:
+        filtro["ativo"] = ativo
+
+    if not filtro:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe pelo menos um filtro para exclusão em lote.",
+        )
+
+    resultado = db.artigos.delete_many(filtro)
+    return {"documentos_removidos": resultado.deleted_count}
 
 
 @router.get("/{artigo_id}", response_model=ArtigoLeitura)
