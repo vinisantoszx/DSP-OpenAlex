@@ -125,3 +125,38 @@ def listar_autores(
     )
     itens = [serializar_documento(doc) for doc in cursor]
     return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=itens)
+
+
+@router.get("/{autor_id}", response_model=AutorLeitura)
+def buscar_autor(autor_id: str, db: Database = Depends(get_db)):
+    oid = object_id(autor_id)
+    doc = db.autores.find_one({"_id": oid})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Autor não encontrado.")
+    return serializar_documento(doc)
+
+
+@router.get("/{autor_id}/artigos")
+def listar_artigos_do_autor(
+    autor_id: str,
+    pagina: int = Query(default=1, ge=1),
+    limite: int = Query(default=10, ge=1, le=100),
+    db: Database = Depends(get_db),
+):
+    oid = object_id(autor_id)
+    autor = db.autores.find_one({"_id": oid}, {"_id": 1})
+    if autor is None:
+        raise HTTPException(status_code=404, detail="Autor não encontrado.")
+
+    filtro_artigos = {"autor_ids": oid}
+    total = db.artigos.count_documents(filtro_artigos)
+    pular = (pagina - 1) * limite
+
+    cursor = (
+        db.artigos.find(filtro_artigos)
+        .sort([("data_publicacao", DESCENDING), ("citacoes", DESCENDING), ("_id", ASCENDING)])
+        .skip(pular)
+        .limit(limite)
+    )
+    artigos = [serializar_documento(doc) for doc in cursor]
+    return paginar_resultado(total=total, pagina=pagina, limite=limite, dados=artigos)
