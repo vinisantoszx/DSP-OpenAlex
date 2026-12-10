@@ -197,9 +197,13 @@ Exemplo ilustrativo de resposta resumida de uma análise paginada (os valores de
   "total": 1,
   "pagina": 1,
   "limite": 10,
+  "total_paginas": 1,
   "dados": [
     {
+      "instituicao_id": "65f1a2b3c4d5e6f789012345",
       "instituicao": "Nome da instituição",
+      "cidade": "Fortaleza",
+      "estado_regiao": "Ceará",
       "total_publicacoes": 12,
       "total_citacoes": 85
     }
